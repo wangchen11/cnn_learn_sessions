@@ -1,3 +1,3 @@
 set -e 
-g++ main.cpp db.c -o main
+g++ main.cpp db.cpp -o main
 ./main

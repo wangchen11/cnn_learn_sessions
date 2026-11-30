@@ -49,16 +49,29 @@ validation_readable/10_A_v1.txt → 类别 10（字母 A），验证变体 1
 ----------------------------
 session0001_single_layer/ 下的文件分工：
 
-  db.h / db.c      核心库。只有样本结构体、路径生成、读取与校验，
-                   不含显示逻辑，也不含 main 函数。
-                   db.h 用 extern "C" 包裹声明，使 C++ 的 main_db.cpp
-                   能链接到由 gcc 按 C 编译的 db.c。
+  db.h / db.cpp    C++ 核心库（namespace db）。只有 Sample 类、路径生成、
+                   读取与校验、随机取样本，不含显示逻辑，也不含 main 函数。
+                   Sample 内部持有 char* pixel 和 float* values 两块数组
+                   （各 1024 个元素，32x32 展平、行优先）：pixel 存 '#' 和 '.'，
+                   values 存对应的 1.0f 和 0.0f，由 set() 写入时同步转换。
+                   构造函数分配、析构函数 delete[] 释放两块；并实现了拷贝构造、
+                   拷贝赋值、移动构造、移动赋值，按值传递不会二次释放。
+                   访问用 get(row,col) / set(row,col,value) / data()（char*）
+                   或 floats()（float*，训练时可直接当输入 x 用，无需自己展开
+                   转换）。注意：若直接用 data() 改 pixel，values 不会自动同步，
+                   应改用 set()。
+                   文件用 ifstream 自动关闭，错误用异常抛出，随机状态由
+                   std::mt19937 维护。
+                   random_sample() 返回 RandomSample（图片 + 答案 label），
+                   seed() 固定随机种子以便复现。
   main_db.cpp      验证程序。调用 db 库读取样本，再把点阵打印出来人工核对。
   run_db.sh        编译并运行 main_db。
   main.cpp / run.sh 保持原样，未改动。
 
 在 session0001_single_layer 目录下执行：
 
+  ./run_db.sh random           从训练集随机取一个样本，显示图片和答案 t
+  ./run_db.sh random validation 从验证集随机取一个样本
   ./run_db.sh train 10         显示训练集中类别 10（字母 A）的第 1 个变体
   ./run_db.sh train 10 3       显示同一个类别的第 3 个变体
   ./run_db.sh validation 10 2  显示验证集中类别 10 的第 2 个变体
