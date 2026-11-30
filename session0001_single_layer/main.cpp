@@ -46,9 +46,9 @@ void Cnn::reset() {
 }
 
 Cnn::~Cnn() {
-    delete layersWeights;
-    delete bias;
-    delete output;
+    delete[] layersWeights;
+    delete[] bias;
+    delete[] output;
 }
 
 float Cnn::randomWeight() {
@@ -59,8 +59,21 @@ float Cnn::randomWeight() {
 void Cnn::train(float *inputs, int answer) {
     int inputsCount = inputW*inputH;
     int layersWeightsCount = inputW*inputH*classCount;
-    for (int i = 0; i < layersWeightsCount; i++) {
-        layersWeights[i] = randomWeight();
+    // step 1 向前传播
+    // stem 1.1 把out初始化为偏置
+    for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
+        output[indexOfOut] = bias[indexOfOut];
+    }
+    // stem 1.2 累加每个像素的贡献
+    // 每处理一个像素 i，就把它贡献的值加到 output[0..35] 这 36 个格子上；
+    
+    for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
+        // 所有像素对当前结果的贡献值
+        float contribution = 0;
+        for (int i = 0; i < inputsCount; i++) {
+            contribution += inputs[i] * layersWeights[i * classCount + indexOfOut];
+        }
+        output[indexOfOut] += contribution;
     }
     
 }
@@ -68,6 +81,7 @@ void Cnn::train(float *inputs, int answer) {
 int main() {
     printf("123321\n");
     Cnn cnn = Cnn(32, 32, 36);
+    cnn.reset();
     for(int i = 0; i < 100; i++) {
         RandomSample sample = random_sample("train");
         // printf("train round:%d lable:%d\n", i, sample.label);
