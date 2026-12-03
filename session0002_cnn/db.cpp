@@ -96,13 +96,13 @@ std::string build_path(const std::string &split, int idx, int variant) {
     if (idx < 0 || idx >= kClassCount) {
         throw std::invalid_argument("类别索引必须在 0~35 之间");
     }
-    int max_variant = (split == "validation") ? 2 : 3;
+    int max_variant = (split == "validation") ? 2 : 20;
     if (variant < 1 || variant > max_variant) {
         throw std::invalid_argument("变体编号超出范围");
     }
 
     std::ostringstream oss;
-    oss << "dataset/" << split << "_readable/"
+    oss << "../dataset_32x32/" << split << "_readable/"
         << (idx < 10 ? "0" : "") << idx << "_" << class_char(idx)
         << "_v" << variant << ".txt";
     return oss.str();
@@ -153,7 +153,7 @@ void seed(unsigned int value) {
 }
 
 RandomSample random_sample(const std::string &split) {
-    int max_variant = (split == "validation") ? 2 : 3;
+    int max_variant = (split == "validation") ? 2 : 20;
     if (split != "train" && split != "validation") {
         throw std::invalid_argument("split 只能是 train 或 validation");
     }

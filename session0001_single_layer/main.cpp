@@ -209,7 +209,7 @@ int main() {
     int right = 0;
     Cnn cnn = Cnn(32, 32, 36);
     cnn.reset();
-    for (int round = 0; round < 10; round++) {
+    for (int round = 0; round < 10000; round++) {
         TrainResult trainResult(0, 0);
         for(int i = 0; i < 5000; i++) {
             RandomSample sample = random_sample("train");

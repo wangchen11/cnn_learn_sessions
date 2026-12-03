@@ -102,7 +102,7 @@ std::string build_path(const std::string &split, int idx, int variant) {
     }
 
     std::ostringstream oss;
-    oss << "dataset/" << split << "_readable/"
+    oss << "../dataset_32x32/" << split << "_readable/"
         << (idx < 10 ? "0" : "") << idx << "_" << class_char(idx)
         << "_v" << variant << ".txt";
     return oss.str();
