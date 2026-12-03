@@ -74,7 +74,7 @@ public:
 };
 
 Cnn::Cnn(int inputW, int inputH, int classCount) 
-: rng(42), wd(-0.05f, 0.05f), inputW(inputW), inputH(inputH), classCount(classCount), K(3), N(16) {
+: rng(42), wd(-0.05f, 0.05f), inputW(inputW), inputH(inputH), classCount(classCount), K(5), N(32) {
     int convolutionKernelsCount = N * K * K;
     int fullyConnectedWeightsCount = N * classCount;
     
