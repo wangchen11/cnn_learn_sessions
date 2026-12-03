@@ -1,9 +1,16 @@
 #include <stdio.h>
 #include <random>
 #include "db.h"
+#include <omp.h>
+#include <chrono>
+
 
 using namespace db;
 
+long long uptime_ms() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
 
 class RecognitionResult {
 public:
@@ -132,11 +139,11 @@ float Cnn::randomWeight() {
 }
 
 TrainResult Cnn::train(float *inputs, int answer) {
-    int inputsCount = inputW*inputH;
     // step 1 卷积
     int eachW = inputW - K + 1;
     int eachH = inputH - K + 1;
-    int featureMapCount = N * eachW * eachH;
+
+    #pragma omp parallel for collapse(2)
     for (int x = 0; x < eachW; x ++) {
         for (int y = 0; y < eachH; y ++) {
             for(int index = 0; index < N; index++) {
@@ -159,6 +166,7 @@ TrainResult Cnn::train(float *inputs, int answer) {
     // 由因为inputW = eachW - 1 + K，而K是奇数，也就是inputW/inputH得为偶数
     int poolW = eachW / 2;
     int poolH = eachH / 2;
+    #pragma omp parallel for
     for (int x = 0; x < poolW; x ++) {
         for (int y = 0; y < poolH; y ++) {
             for(int index = 0; index < N; index++) {
@@ -174,6 +182,7 @@ TrainResult Cnn::train(float *inputs, int answer) {
     }
 
     // step3 全局平均池化
+    #pragma omp parallel for
     for(int index = 0; index < N; index++) {
         float* currentPool = poolOut + (index * poolW * poolH);
         float sum = 0;
@@ -217,6 +226,7 @@ TrainResult Cnn::train(float *inputs, int answer) {
     for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
         sumExp += exp(outputs[indexOfOut] - maxOut);
     }
+    #pragma omp parallel for
     for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
         props[indexOfOut] = exp(outputs[indexOfOut] - maxOut) / sumExp;
     }
@@ -225,6 +235,7 @@ TrainResult Cnn::train(float *inputs, int answer) {
     // printf("loss:%0.3f answerProp:%0.3f\n", loss, answerProp);
     // 算误差
     // 所有 e[c] 加起来恰好等于 0（因为概率和为 1、onehot 和也为 1）。这个负一正的结构，正好就是"把概率从错误类搬到正确类"的方向。
+    #pragma omp parallel for
     for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
         if (indexOfOut == answer) {
             // 正确类：e[t] = p[t] − 1，通常是负数——表示"给正确答案的概率还不够，差这么多"
@@ -237,12 +248,14 @@ TrainResult Cnn::train(float *inputs, int answer) {
     // 算梯度
     // 误差还要分摊到每个参数上，靠的是前向传播时的连接关系：
     // 偏置梯度
+    #pragma omp parallel for
     for(int index = 0; index < N; index++) {
         for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
             fullyConnectedWeightsGradient[index * classCount + indexOfOut] = features[index] * errors[indexOfOut];
         }
     }
 
+    #pragma omp parallel for
     for(int index = 0; index < N; index++) {
         float sum = 0;
         for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
@@ -252,6 +265,7 @@ TrainResult Cnn::train(float *inputs, int answer) {
     }
 
     // 把 featuresGradient[16] 摊回池化层，得到 poolOutGradient[16×225]。
+    #pragma omp parallel for
     for(int index = 0; index < N; index++) {
         float*  currentPoolOutGradient = poolOutGradient + (index * poolW * poolH);
         for (int x = 0; x < poolW; x ++) {
@@ -262,6 +276,7 @@ TrainResult Cnn::train(float *inputs, int answer) {
     }
 
     // 最大池化反转
+    #pragma omp parallel for
     for(int index = 0; index < N; index++) {
         float*  currentPoolOutGradient = poolOutGradient + (index * poolW * poolH);
         for (int x = 0; x < poolW; x ++) {
@@ -269,7 +284,6 @@ TrainResult Cnn::train(float *inputs, int answer) {
                 // 当前feature图
                 float* currentFeatureMap = featureMap + (index * eachW * eachH);
                 float*  currentConvErrors = convErrors + (index * eachW * eachH);
-                float* currentPool = poolOut + (index * poolW * poolH);
                 int indexA = (y * 2 + 0) * eachW + (x * 2 + 0);
                 int indexB = (y * 2 + 0) * eachW + (x * 2 + 1);
                 int indexC = (y * 2 + 1) * eachW + (x * 2 + 0);
@@ -294,6 +308,7 @@ TrainResult Cnn::train(float *inputs, int answer) {
     }
 
     // ReLU掩膜
+    #pragma omp parallel for
     for(int index = 0; index < N; index++) {
         float* currentConvErrors = convErrors + (index * eachW * eachH);
         float* currentFeatureMap = featureMap + (index * eachW * eachH);
@@ -308,6 +323,7 @@ TrainResult Cnn::train(float *inputs, int answer) {
     }
 
     // 算核梯度
+    #pragma omp parallel for
     for(int index = 0; index < N; index++) {
         float* currentConvErrors = convErrors + (index * eachW * eachH);
         for(int dx = 0; dx < K; dx++) {
@@ -327,6 +343,7 @@ TrainResult Cnn::train(float *inputs, int answer) {
     // 学习率
     float learnRate = 0.02f;
 
+    #pragma omp parallel for
     for(int index = 0; index < N; index++) {
         for (int dx = 0; dx < K; dx ++) {
             for (int dy = 0; dy < K; dy ++) {
@@ -337,9 +354,11 @@ TrainResult Cnn::train(float *inputs, int answer) {
     }
     
 
+    #pragma omp parallel for
     for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
         bias[indexOfOut] -= learnRate * errors[indexOfOut];
     }
+    #pragma omp parallel for
     for (int i = 0; i < N; i++) {
         for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
             fullyConnectedWeights[i * classCount + indexOfOut] -= learnRate * fullyConnectedWeightsGradient[i * classCount + indexOfOut];
@@ -349,12 +368,9 @@ TrainResult Cnn::train(float *inputs, int answer) {
 }
 
 RecognitionResult Cnn::recognition(float *inputs) {
-    
-    int inputsCount = inputW*inputH;
     // step 1 卷积
     int eachW = inputW - K + 1;
     int eachH = inputH - K + 1;
-    int featureMapCount = N * eachW * eachH;
     for (int x = 0; x < eachW; x ++) {
         for (int y = 0; y < eachH; y ++) {
             for(int index = 0; index < N; index++) {
@@ -431,22 +447,27 @@ RecognitionResult Cnn::recognition(float *inputs) {
 }
 
 int main() {
+    omp_set_num_threads(5); 
     int count = 0;
     int right = 0;
+    long start;
+    int used;
     Cnn cnn = Cnn(32, 32, 36);
     cnn.reset();
     for (int round = 0; round < 1000000; round++) {
         TrainResult trainResult(0, 0);
+        start = uptime_ms();
         for(int i = 0; i < 5000; i++) {
             RandomSample sample = random_sample("train");
             // printf("train round:%d lable:%d\n", i, sample.label);
             trainResult = cnn.train(sample.sample.floats(), sample.label);
         }
-        
-        printf("train round:%d loss:%0.3f answerProp:%03f\n", round, trainResult.loss, trainResult.answerProp);
+        used = (int)(uptime_ms() - start);
+        printf("train round:%d loss:%0.3f answerProp:%03f time:%dms\n", round, trainResult.loss, trainResult.answerProp, used);
         
         count = 0;
         right = 0;
+        start = uptime_ms();
         for(int i = 0; i < 100; i++) {
             RandomSample sample = random_sample("train");
             // printf("train round:%d lable:%d\n", i, sample.label);
@@ -457,10 +478,12 @@ int main() {
                 right++;
             }
         }
-        printf("train count:%d right:%d right rate:%0.3f\n", count, right, right/(float)count);
+        used = (int)(uptime_ms() - start);
+        printf("train count:%d right:%d right rate:%0.3f time:%dms\n", count, right, right/(float)count, used);
 
         count = 0;
         right = 0;
+        start = uptime_ms();
         for(int i = 0; i < 100; i++) {
             RandomSample sample = random_sample("validation");
             // printf("train round:%d lable:%d\n", i, sample.label);
@@ -471,7 +494,8 @@ int main() {
                 right++;
             }
         }
-        printf("validation count:%d right:%d right rate:%0.3f\n", count, right, right/(float)count);
+        used = (int)(uptime_ms() - start);
+        printf("validation count:%d right:%d right rate:%0.3f time:%dms\n", count, right, right/(float)count, used);
         printf("#######################################\n");
     }
     return 0;
