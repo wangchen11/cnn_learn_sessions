@@ -49,8 +49,6 @@ private:
     float* props;
     // 临时值。误差
     float* errors;
-    // 临时值。偏置梯度
-    float* biasGradient;
     // 临时值。权重梯度. N * classCount
     float* fullyConnectedWeightsGradient;
     // 卷积层误差图。 N * (inputW - K + 1) * (inputH - K + 1)
@@ -239,10 +237,9 @@ TrainResult Cnn::train(float *inputs, int answer) {
     // 算梯度
     // 误差还要分摊到每个参数上，靠的是前向传播时的连接关系：
     // 偏置梯度
-    float* biasGradient = errors;
     for(int index = 0; index < N; index++) {
         for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
-            fullyConnectedWeightsGradient[index * classCount + indexOfOut] = features[index] * biasGradient[indexOfOut];
+            fullyConnectedWeightsGradient[index * classCount + indexOfOut] = features[index] * errors[indexOfOut];
         }
     }
 
@@ -341,7 +338,7 @@ TrainResult Cnn::train(float *inputs, int answer) {
     
 
     for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
-        bias[indexOfOut] -= learnRate * biasGradient[indexOfOut];
+        bias[indexOfOut] -= learnRate * errors[indexOfOut];
     }
     for (int i = 0; i < N; i++) {
         for (int indexOfOut = 0; indexOfOut < classCount; indexOfOut++) {
