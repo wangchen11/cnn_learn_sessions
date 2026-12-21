@@ -46,23 +46,24 @@ FeedForward 是 Linear → GELU → Linear。
 --------
 目标：给定前文，预测下一个字符（next-token prediction）。
 损失：交叉熵。
-优化：AdamW + warmup + cosine 学习率 + 梯度裁剪。
+优化：AdamW + warmup + 固定学习率 + 梯度裁剪。
 反向传播全部手写：从 loss 穿过输出层、LayerNorm、Attention、FFN、Embedding。
 语料每行是一个句子，换行符也作为一个 token（EOS）。
 模型学会在句末输出换行符；generate / chat 采样到它时停止。
 
 四、默认规模
 ------------
-contextLength   = 32
-embeddingSize   = 64
+contextLength   = 48
+embeddingSize   = 96
 headCount       = 4
-layerCount      = 2
-feedForwardSize = 192
-batchSize       = 4
+layerCount      = 3
+feedForwardSize = 256
+batchSize       = 8
 trainSteps      = 4000
-vocabularySize  = 5461（5460 个字符 + 换行符 EOS，由当前维基语料自动统计）
+vocabularySize  = 1999（1998 个字符 + 换行符 EOS，由当前语料自动统计）
+learningRate    = 前 200 步 warmup，之后固定 3e-4
 
-这是一个结构演示用的小模型，当前语料下参数量约 79 万。
+这是一个结构演示用的小模型，当前语料下参数量约 65 万。
 真正的大语言模型是同一套结构，把维度、层数、数据量放大很多倍。
 
 五、运行与模式
@@ -70,20 +71,38 @@ vocabularySize  = 5461（5460 个字符 + 换行符 EOS，由当前维基语料�
 在 WSL 里先编译：
 
   cd session0004_transformer
-  g++ -O2 -std=c++17 main.cpp -o main
+  g++ -O2 -std=c++17 -fopenmp -Wall main.cpp -o main
+
+线程数可以用 -j 指定，例如 4 线程：
+
+  ./main -j 4 train
+
+也可以用环境变量：
+
+  OMP_NUM_THREADS=4 ./main train
 
 或直接：
 
-  ./run.sh
+  ./run.sh -j 4 train
 
 模式：
 
-  ./main train                 从零训练 4000 步
+  ./main                       无参数默认 resume，加载 checkpoint.bin 再训练 4000 步
+  ./main -j 4                  4 线程 resume
+  ./main train                 从零训练 4000 步（新建必须显式写 train）
   ./main train 1000            从零训练 1000 步
   ./main resume                加载 checkpoint.bin，再训练 4000 步
   ./main resume 2000           加载 checkpoint.bin，再训练 2000 步
   ./main generate "今天"       加载 checkpoint，从输入续写 80 字
   ./main chat                  加载 checkpoint，循环输入并续写，exit 退出
+
+首次训练没有 checkpoint 时，必须用 ./main train；直接 ./main 会尝试 resume 并失败。
+训练日志里的 elapsed 是本次训练开始后的累计耗时（秒）。
+
+-j 可以放在任意位置，例如：
+
+  ./main -j 4 generate "今天"
+  ./main train 1000 -j 2
 
 每次训练隔 500 步保存一次 checkpoint.bin，训练结束时也会保存。
 checkpoint 里包括：模型参数、AdamW 的 firstMoment / secondMoment、当前步数。
@@ -121,11 +140,11 @@ generate / chat 仍会读 dataset/train.txt 来构建字符表。
 
 九、当前语料
 ------------
-dataset 现在是 119 篇中文维基百科典范条目，清洗成逐句文本：
-train.txt 17829 行、905969 字符；validation.txt 1896 行、95463 字符；
-共 5460 个不同字符，加换行符 EOS 后词表为 5461。
-来源、许可（CC BY-SA 4.0）和处理方式见 dataset/SOURCE.txt，
-篇名见 dataset/titles.txt。
-原来的模板合成语料备份在 dataset_synthetic/。
+dataset 是从瑞文网小学作文、日记栏目整理的范文，清洗成逐句文本，
+并过滤到高频 2000 字：
+train.txt 32083 行、766315 字符；validation.txt 3564 行、84805 字符；
+共 1998 个不同字符，加换行符 EOS 后词表为 1999。
+平均句长约 24 字，句子简短、口语化。
+来源和处理方式见 dataset/SOURCE.txt。
 
 

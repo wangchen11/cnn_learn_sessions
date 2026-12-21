@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -9,20 +10,24 @@
 #include <unordered_map>
 #include <vector>
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include "transformer.h"
 
 using namespace std;
 
-const int contextLength = 32;
-const int embeddingSize = 64;
+const int contextLength = 48;
+const int embeddingSize = 96;
 const int headCount = 4;
-const int layerCount = 2;
-const int feedForwardSize = 192;
-const int batchSize = 4;
+const int layerCount = 3;
+const int feedForwardSize = 256;
+const int batchSize = 8;
 const int trainSteps = 4000;
 const int validationInterval = 500;
 const int generationLength = 80;
-const float maximumLearningRate = 1e-3f;
+const float maximumLearningRate = 3e-4f;
 const float weightDecay = 0.01f;
 const float gradientClipNorm = 1.0f;
 const float samplingTemperature = 0.8f;
@@ -118,6 +123,7 @@ float crossEntropyLossAndGradient(const vector<float> &logits,
     gradLogits.assign(sequenceLength * vocabularySize, 0.0f);
     float totalLoss = 0.0f;
 
+#pragma omp parallel for schedule(static) reduction(+:totalLoss)
     for (int position = 0; position < sequenceLength; ++position) {
         const float *row = logits.data() + (size_t)position * vocabularySize;
         float maximumLogit = row[0];
@@ -206,10 +212,7 @@ float learningRateAtStep(int step, int totalSteps, float maximumRate) {
     if (step < warmupSteps) {
         return maximumRate * (float)(step + 1) / warmupSteps;
     }
-    float progress =
-        (float)(step - warmupSteps) / (float)max(1, totalSteps - warmupSteps);
-    return maximumRate * 0.5f *
-           (1.0f + cos(3.14159265358979323846f * progress));
+    return maximumRate;
 }
 
 void applyAdamW(const vector<Parameter *> &parameters, float learningRate,
@@ -366,19 +369,51 @@ bool loadCheckpoint(const string &path, LanguageModel &model,
 }
 
 int main(int argc, char **argv) {
-    string mode = (argc > 1) ? argv[1] : "train";
+    int threadCount = 0;
+    vector<string> positionalArguments;
+    for (int index = 1; index < argc; ++index) {
+        string argument = argv[index];
+        if (argument == "-j") {
+            if (index + 1 >= argc) {
+                cerr << "-j 需要一个线程数" << endl;
+                return 1;
+            }
+            threadCount = atoi(argv[++index]);
+            if (threadCount <= 0) {
+                cerr << "-j 必须是正整数" << endl;
+                return 1;
+            }
+        } else {
+            positionalArguments.push_back(argument);
+        }
+    }
+
+    string mode = positionalArguments.empty() ? "resume" : positionalArguments[0];
     string prompt = "今天";
     int trainingSteps = trainSteps;
-    if (mode == "generate" && argc > 2) {
-        prompt = argv[2];
-    } else if ((mode == "train" || mode == "resume") && argc > 2) {
-        trainingSteps = atoi(argv[2]);
+    if (mode == "generate" && positionalArguments.size() > 1) {
+        prompt = positionalArguments[1];
+    } else if ((mode == "train" || mode == "resume") &&
+               positionalArguments.size() > 1) {
+        trainingSteps = atoi(positionalArguments[1].c_str());
     }
     if (mode != "train" && mode != "resume" && mode != "generate" &&
         mode != "chat") {
-        cerr << "用法: ./main train [步数] | resume [步数] | generate <输入> | chat" << endl;
+        cerr << "用法: ./main [-j 线程数] [resume [步数] | train [步数] | generate <输入> | chat]" << endl;
+        cerr << "无参数默认 resume；首次训练请用 ./main train" << endl;
         return 1;
     }
+
+#ifdef _OPENMP
+    if (threadCount > 0) {
+        omp_set_num_threads(threadCount);
+    }
+    cout << "threads: " << omp_get_max_threads() << endl;
+#else
+    if (threadCount > 0) {
+        cerr << "编译时未启用 OpenMP，-j 被忽略" << endl;
+    }
+#endif
 
     string trainText = readFile("dataset/train.txt");
     string validationText = readFile("dataset/validation.txt");
@@ -409,6 +444,9 @@ int main(int argc, char **argv) {
     int loadedStep = 0;
     if (mode == "resume" || mode == "generate" || mode == "chat") {
         if (!loadCheckpoint(checkpointPath, model, parameters, loadedStep)) {
+            if (mode == "resume") {
+                cerr << "首次训练请用: ./main train" << endl;
+            }
             return 1;
         }
         cout << "loaded checkpoint at step " << loadedStep << endl;
@@ -445,6 +483,7 @@ int main(int argc, char **argv) {
     mt19937 samplingRng(123);
     uniform_int_distribution<int> startDistribution(
         0, (int)trainTokens.size() - contextLength - 1);
+    auto trainingStartTime = chrono::steady_clock::now();
 
     for (int step = startStep + 1; step <= totalSteps; ++step) {
         zeroGradients(parameters);
@@ -467,16 +506,20 @@ int main(int argc, char **argv) {
         stepLoss /= batchSize;
         scaleGradients(parameters, 1.0f / batchSize);
         clipGradients(parameters, gradientClipNorm);
+        int localStep = step - startStep;
         float learningRate =
-            learningRateAtStep(step, totalSteps, maximumLearningRate);
+            learningRateAtStep(localStep, trainingSteps, maximumLearningRate);
         applyAdamW(parameters, learningRate, step, weightDecay);
 
         if (step == startStep + 1 || step % validationInterval == 0 ||
             step == totalSteps) {
             float validationLoss = evaluateLoss(model, validationTokens);
+            double elapsedSeconds = chrono::duration<double>(
+                chrono::steady_clock::now() - trainingStartTime).count();
             cout << "step " << step << " train_loss " << stepLoss
                  << " validation_loss " << validationLoss << " lr "
-                 << learningRate << endl;
+                 << learningRate << " elapsed " << elapsedSeconds << "s"
+                 << endl;
         }
 
         if (step % checkpointInterval == 0 || step == totalSteps) {

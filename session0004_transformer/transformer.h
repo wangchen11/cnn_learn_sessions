@@ -49,6 +49,7 @@ struct Linear {
         rowCount = rows;
         inputCache = input;
         vector<float> output(rows * outputSize, 0.0f);
+#pragma omp parallel for schedule(static)
         for (int row = 0; row < rows; ++row) {
             for (int column = 0; column < outputSize; ++column) {
                 float sum = bias.value[column];
@@ -64,16 +65,33 @@ struct Linear {
 
     vector<float> backward(const vector<float> &gradOutput) {
         vector<float> gradInput(rowCount * inputSize, 0.0f);
+#pragma omp parallel for schedule(static)
         for (int row = 0; row < rowCount; ++row) {
             for (int column = 0; column < outputSize; ++column) {
                 float grad = gradOutput[row * outputSize + column];
-                bias.gradient[column] += grad;
                 for (int inner = 0; inner < inputSize; ++inner) {
                     gradInput[row * inputSize + inner] +=
                         grad * weight.value[inner * outputSize + column];
-                    weight.gradient[inner * outputSize + column] +=
-                        grad * inputCache[row * inputSize + inner];
                 }
+            }
+        }
+
+#pragma omp parallel for schedule(static)
+        for (int column = 0; column < outputSize; ++column) {
+            float biasGradient = 0.0f;
+            for (int row = 0; row < rowCount; ++row) {
+                biasGradient += gradOutput[row * outputSize + column];
+            }
+            bias.gradient[column] += biasGradient;
+
+            for (int inner = 0; inner < inputSize; ++inner) {
+                float weightGradient = 0.0f;
+                for (int row = 0; row < rowCount; ++row) {
+                    weightGradient +=
+                        gradOutput[row * outputSize + column] *
+                        inputCache[row * inputSize + inner];
+                }
+                weight.gradient[inner * outputSize + column] += weightGradient;
             }
         }
         return gradInput;

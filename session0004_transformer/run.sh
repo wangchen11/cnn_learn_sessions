@@ -1,3 +1,3 @@
 set -e
-g++ -O2 -std=c++17 -Wall main.cpp -o main
-./main
+g++ -O2 -fopenmp -std=c++11 -Wall main.cpp -o main
+./main "$@"
