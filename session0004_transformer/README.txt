@@ -60,9 +60,9 @@ layerCount      = 2
 feedForwardSize = 192
 batchSize       = 4
 trainSteps      = 4000
-vocabularySize  = 174（173 个字符 + 换行符 EOS，由训练语料自动统计）
+vocabularySize  = 5461（5460 个字符 + 换行符 EOS，由当前维基语料自动统计）
 
-这是一个结构演示用的小模型，参数量约十万级。
+这是一个结构演示用的小模型，当前语料下参数量约 79 万。
 真正的大语言模型是同一套结构，把维度、层数、数据量放大很多倍。
 
 五、运行与模式
@@ -121,9 +121,11 @@ generate / chat 仍会读 dataset/train.txt 来构建字符表。
 
 九、当前语料
 ------------
-dataset 里是 6000 条用模板生成的中文短句，5400 条训练、600 条验证，
-共 173 个不同字符，另加换行符 EOS 后词表为 174。
-它是合成语料，不是真实文章，用来演示训练流程。
-换成真实文本后效果会更有意义。
+dataset 现在是 119 篇中文维基百科典范条目，清洗成逐句文本：
+train.txt 17829 行、905969 字符；validation.txt 1896 行、95463 字符；
+共 5460 个不同字符，加换行符 EOS 后词表为 5461。
+来源、许可（CC BY-SA 4.0）和处理方式见 dataset/SOURCE.txt，
+篇名见 dataset/titles.txt。
+原来的模板合成语料备份在 dataset_synthetic/。
 
 
